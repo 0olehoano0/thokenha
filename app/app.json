@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Thợ Kề Nhà",
+    "slug": "tho-ke-nha",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "vn.thokenha.app",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "vn.thokenha.app",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép Thợ Kề Nhà chọn ảnh đại diện từ thư viện ảnh.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
