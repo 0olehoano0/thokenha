@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { api, avatarPayload, type Session } from './api';
 import { AvatarPicker, Brand, Button, Field, layout, Notice, Page } from './ui';
+import { WelcomeHero } from './WelcomeHero';
 
 type Mode = 'login' | 'register' | 'activate';
 
-export function AuthScreen({ onLogin }: { onLogin: (session: Session) => Promise<void> }) {
+export function AuthScreen({ onLogin, welcomeImage }: { onLogin: (session: Session) => Promise<void>; welcomeImage?: string }) {
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -71,6 +72,7 @@ export function AuthScreen({ onLogin }: { onLogin: (session: Session) => Promise
   return (
     <Page>
       <Brand />
+      {mode === 'login' && <WelcomeHero image={welcomeImage} compact title="Thợ gần nhà, việc khó có người lo" />}
       <View style={layout.compact}>
         <Text accessibilityRole="header" style={layout.title}>
           {registering ? 'Tạo tài khoản' : mode === 'activate' ? 'Kích hoạt tài khoản' : 'Đăng nhập'}

@@ -15,8 +15,8 @@ const labels = {
 type RequestField = keyof typeof labels;
 type FieldErrors = Partial<Record<RequestField, string>>;
 
-export function RequestScreen({ session, initialKind, onHome }: {
-  session: Session; initialKind?: ServiceKind | 'unsure'; onHome: () => void;
+export function RequestScreen({ session, initialKind, onHome, onBack }: {
+  session: Session; initialKind?: ServiceKind | 'unsure'; onHome: () => void; onBack: () => void;
 }) {
   const [province, setProvince] = useState(thanhHoaCode);
   const [area, setArea] = useState('');
@@ -105,18 +105,17 @@ export function RequestScreen({ session, initialKind, onHome }: {
   }
 
   if (posted) return (
-    <Page>
+    <Page onBack={onHome}>
       <Text accessibilityRole="header" style={layout.title}>Đã gửi tin</Text>
       <View style={layout.card}>
         <Text style={layout.heading}>{posted.title}</Text>
         <Notice>Tin đang chờ quản trị viên duyệt.</Notice>
       </View>
-      <Button label="Về trang chủ" onPress={onHome} />
     </Page>
   );
 
   return (
-    <Page>
+    <Page onBack={onBack} backDisabled={busy || choosing}>
       <View style={layout.compact}>
         <Text accessibilityRole="header" style={layout.title}>Đăng tin tìm thợ</Text>
         <Text style={layout.text}>Mô tả công việc để thợ biết cần chuẩn bị gì.</Text>

@@ -12,9 +12,22 @@ export const colors = {
   error: '#9A2530', blush: '#FCECEE',
 };
 
-export function Page({ children }: { children: ReactNode }) {
+export function Page({ children, onBack, backLabel = 'Về trang chủ', backDisabled }: {
+  children: ReactNode; onBack?: () => void; backLabel?: string; backDisabled?: boolean;
+}) {
   return (
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {onBack && <View style={styles.header}>
+        <View style={styles.headerRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={backLabel} accessibilityState={{ disabled: !!backDisabled }}
+            onPress={onBack} disabled={backDisabled}
+            style={({ pressed }) => [styles.backButton, pressed && styles.backPressed, backDisabled && styles.dim]}>
+            <View accessible={false} style={styles.backChevron} />
+          </Pressable>
+          <Brand compact />
+          <View pointerEvents="none" style={styles.headerSpacer} />
+        </View>
+      </View>}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.page}>{children}</View>
       </ScrollView>
@@ -22,13 +35,17 @@ export function Page({ children }: { children: ReactNode }) {
   );
 }
 
-export function Brand() {
+export function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <View style={styles.brand}>
-      <Image source={require('../assets/icon.png')} style={styles.brandIcon} />
-      <Text style={styles.wordmark}>Thợ Kề Nhà</Text>
+    <View style={[styles.brand, compact && styles.headerBrand]}>
+      <Image accessible={false} source={require('../assets/icon.png')} style={compact ? styles.headerIcon : styles.brandIcon} />
+      <Text numberOfLines={compact ? 1 : undefined} style={[styles.wordmark, compact && styles.headerWordmark]}>Thợ Kề Nhà</Text>
     </View>
   );
+}
+
+export function WorkerBadge() {
+  return <Text style={styles.workerBadge}>Thợ đã được duyệt</Text>;
 }
 
 export function Button({ label, onPress, disabled, secondary, busy }: {
@@ -155,9 +172,24 @@ export const layout = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  workerBadge: { alignSelf: 'flex-start', color: colors.deep, backgroundColor: colors.mint,
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, fontWeight: '700' },
   fill: { flex: 1 },
   scroll: { flexGrow: 1, padding: 20, paddingBottom: 28 },
   page: { width: '100%', maxWidth: 520, alignSelf: 'center', gap: 20 },
+  header: { paddingHorizontal: 20, backgroundColor: colors.white, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border },
+  headerRow: { width: '100%', maxWidth: 520, alignSelf: 'center', minHeight: 64,
+    flexDirection: 'row', alignItems: 'center', gap: 8 },
+  backButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.white,
+    borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  backPressed: { backgroundColor: colors.mint },
+  backChevron: { width: 10, height: 10, marginLeft: 4, borderTopWidth: 2, borderLeftWidth: 2,
+    borderColor: colors.deep, borderTopLeftRadius: 1, transform: [{ rotate: '-45deg' }] },
+  headerSpacer: { width: 44 },
+  headerBrand: { flex: 1, justifyContent: 'center', gap: 8 },
+  headerIcon: { width: 28, height: 28, borderRadius: 8 },
+  headerWordmark: { flexShrink: 1, fontSize: 17, fontWeight: '700', letterSpacing: 0.15 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandIcon: { height: 46, width: 46, borderRadius: 12 },
   wordmark: { fontWeight: '800', fontSize: 20, color: colors.deep },

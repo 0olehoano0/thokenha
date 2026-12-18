@@ -33,61 +33,73 @@ class RequestController extends Controller
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'scope' => 'sometimes|in:customer,worker,available,latest',
+            'scope' => 'sometimes|in:customer,worker,worker_completed,available,latest',
+            'matching' => 'sometimes|boolean',
+            'page' => 'sometimes|integer|min:1',
             'status' => 'sometimes|string|max:32',
+            'kind' => 'sometimes|in:repair,installation,renovation',
             'area_id' => 'sometimes|integer|min:1',
             'category_id' => 'sometimes|integer|min:1',
         ]);
         if (($data['scope'] ?? null) === 'latest') {
-            return $this->latest();
+            return $this->latest($request->user(), $request->boolean('matching'),
+                isset($data['page']) ? (int) $data['page'] : null, $data['kind'] ?? null);
         }
-        $query = $this->access->visibleJobs($request->user(), $data['scope'] ?? $request->user()->active_role ?? 'customer')
+        $scope = $data['scope'] ?? $request->user()->active_role ?? 'customer';
+        $query = $this->access->visibleJobs($request->user(), $scope)
             ->select(['id', 'title', 'category_id', 'area_id', 'kind', 'status', 'moderation_status', 'preferred_from', 'preferred_to', 'updated_at']);
-        foreach (['status', 'area_id', 'category_id'] as $field) {
+        foreach (['status', 'kind', 'area_id', 'category_id'] as $field) {
             if (isset($data[$field])) {
                 $query->where($field, $data[$field]);
             }
         }
 
+        $maskTitle = in_array($scope, ['available', 'worker_completed'], true);
+        if ($maskTitle) {
+            $query->addSelect(['address', 'contact_phone']);
+        }
+        if ($scope === 'available') {
+            $query->addSelect([
+                'area' => DB::table('areas')->select('name')->whereColumn('id', 'service_requests.area_id'),
+                'category' => DB::table('categories')->select('name')->whereColumn('id', 'service_requests.category_id'),
+            ]);
+        }
+        if ($scope === 'worker_completed') {
+            $query->addSelect(['completed_at' => DB::table('request_events')
+                ->select('created_at')->whereColumn('request_id', 'service_requests.id')
+                ->where('type', 'complete')->orderByDesc('id')->limit(1)])
+                ->orderByDesc('completed_at');
+        }
+
         return response()->json($query->addSelect('created_at')->orderByDesc('id')->paginate(20)
-            ->through(function (object $job) {
+            ->through(function (object $job) use ($maskTitle) {
+                if ($maskTitle) {
+                    $job->title = $this->maskText($job->title, $job);
+                    unset($job->address, $job->contact_phone);
+                }
                 $job->expires_at = $this->expiry->deadline($job);
 
                 return $job;
             }));
     }
 
-    private function latest(): JsonResponse
+    private function latest(User $actor, bool $matching, ?int $page, ?string $kind): JsonResponse
     {
-        $jobs = $this->listings()
+        $jobs = $this->access->openListings()
+            ->when($matching, fn (Builder $query) => $query->whereIn('service_requests.id',
+                $this->access->visibleJobs($actor, 'available')->select('id')))
+            ->when($kind, fn (Builder $query) => $query->where('service_requests.kind', $kind))
             ->orderByDesc('service_requests.created_at')->orderByDesc('service_requests.id')
-            ->limit(10)
-            ->get(['service_requests.id', 'service_requests.title', 'service_requests.created_at',
-                'service_requests.address', 'service_requests.contact_phone', 'areas.name as area', 'categories.name as category'])
-            ->map(fn (object $job) => [
-                'id' => $job->id, 'title' => $this->maskText($job->title, $job), 'created_at' => $job->created_at,
-                'area' => $job->area, 'category' => $job->category,
-            ]);
+            ->select(['service_requests.id', 'service_requests.title', 'service_requests.created_at',
+                'service_requests.address', 'service_requests.contact_phone', 'areas.name as area', 'categories.name as category']);
+        $preview = fn (object $job) => [
+            'id' => $job->id, 'title' => $this->maskText($job->title, $job), 'created_at' => $job->created_at,
+            'area' => $job->area, 'category' => $job->category,
+        ];
 
-        return response()->json(['data' => $jobs]);
-    }
-
-    private function listings(): Builder
-    {
-        return DB::table('service_requests')
-            ->join('areas', 'areas.id', '=', 'service_requests.area_id')
-            ->join('categories', 'categories.id', '=', 'service_requests.category_id')
-            ->join('users', 'users.id', '=', 'service_requests.customer_id')
-            ->where('service_requests.moderation_status', 'approved')
-            ->whereIn('service_requests.status', RequestAccess::OPEN)
-            ->where('service_requests.created_at', '>', $this->expiry->since())
-            ->whereNull('service_requests.deleted_at')
-            ->whereNull('service_requests.worker_id')
-            ->whereNull('users.deleted_at')
-            ->whereNull('users.suspended_at')
-            ->whereNotNull('users.email_verified_at')
-            ->where('areas.active', true)
-            ->where('categories.active', true);
+        return response()->json($page === null
+            ? ['data' => $jobs->limit(10)->get()->map($preview)]
+            : $jobs->paginate(15, page: $page)->through($preview));
     }
 
     public function store(Request $request): JsonResponse
@@ -184,7 +196,7 @@ class RequestController extends Controller
     {
         $entry = $this->access->job($id);
         if (! $this->access->canView($actor, $entry)) {
-            $preview = $this->listings()->where('service_requests.id', $id)
+            $preview = $this->access->openListings()->where('service_requests.id', $id)
                 ->first(['service_requests.id', 'service_requests.title', 'service_requests.created_at',
                     'service_requests.status', 'service_requests.kind', 'service_requests.preferred_from',
                     'service_requests.preferred_to', 'service_requests.desired_start',
@@ -211,7 +223,11 @@ class RequestController extends Controller
             $detail['contact_phone'] = '***';
         }
         $detail['can_propose'] = $actor->active_role === 'worker'
-            && $this->access->visibleJobs($actor, 'available')->where('id', $id)->exists();
+            && $this->access->canApply($actor, $entry);
+        $detail['own_proposal'] = $detail['is_owner'] ? null : DB::table('proposals')
+            ->where(['request_id' => $id, 'round' => $entry->round, 'worker_id' => $actor->id,
+                'kind' => $entry->kind === 'renovation' ? 'survey' : 'repair'])
+            ->first(['id', 'status', 'scheduled_at', 'estimated_price', 'survey_fee', 'note']);
         $detail['appointment'] = $entry->active_appointment_id ? DB::table('appointments')
             ->where(['id' => $entry->active_appointment_id, 'request_id' => $id])
             ->when(! $detail['is_owner'], fn ($query) => $query->where('worker_id', $actor->id))
@@ -220,15 +236,22 @@ class RequestController extends Controller
         return response()->json($detail)->header('Cache-Control', 'private, no-store');
     }
 
-    public function photo(Request $request, int $job, int $photo): StreamedResponse
+    public function photo(Request $request, int $job, int $photo): StreamedResponse|JsonResponse
     {
         $this->viewable($request, $job, includeDeleted: $request->routeIs('admin.requests.photo') && $request->user()->is_admin);
         $entry = DB::table('request_photos')->where(['id' => $photo, 'request_id' => $job])->first();
-        abort_unless($entry && Storage::disk('local')->exists($entry->path), 404);
+        $disk = Storage::disk('local');
+        abort_unless($entry && $disk->exists($entry->path), 404);
+        $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
 
-        return Storage::disk('local')->response($entry->path, headers: [
-            'Content-Type' => $entry->mime_type, 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
-        ]);
+        if ($request->query('format') === 'inline') {
+            $bytes = $disk->get($entry->path);
+            abort_unless(is_string($bytes) && $bytes !== '', 404);
+
+            return response()->json(['mime' => $entry->mime_type, 'content' => base64_encode($bytes)], headers: $headers);
+        }
+
+        return $disk->response($entry->path, headers: $headers + ['Content-Type' => $entry->mime_type]);
     }
 
     public function removePhoto(Request $request, int $job, int $photo): JsonResponse

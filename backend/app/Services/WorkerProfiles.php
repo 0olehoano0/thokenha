@@ -118,6 +118,10 @@ class WorkerProfiles
             $note = $data['review_note'] ?? null;
             if ($profile->status !== $data['status'] || $profile->review_note !== $note) {
                 $query->update(['status' => $data['status'], 'review_note' => $note, 'updated_at' => now()]);
+                if ($profile->status !== 'approved' && $data['status'] === 'approved' && $user->active_role !== 'worker') {
+                    $user->active_role = 'worker';
+                    $user->save();
+                }
                 AccountActivity::record($user, 'worker_'.$data['status'], 'admin', $actor);
             }
 

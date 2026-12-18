@@ -11,6 +11,7 @@ export type Account = {
   email: string;
   phone: string | null;
   active_role: 'customer' | 'worker';
+  worker_status: 'pending' | 'approved' | 'rejected' | null;
   avatar_url: string | null;
 };
 

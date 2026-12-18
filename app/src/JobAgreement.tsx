@@ -10,8 +10,11 @@ type Proposal = {
   note: string | null; round: number; status: string;
 };
 
+type OwnProposal = Pick<Proposal, 'id' | 'status' | 'scheduled_at' | 'estimated_price' | 'survey_fee' | 'note'>;
+
 export type AgreementJob = {
   id: number; kind: string | null; status: string; round?: number; is_owner?: boolean; can_propose?: boolean;
+  own_proposal?: OwnProposal | null;
   appointment?: { id: number; status: string; scheduled_at: string; customer_confirmed_at: string | null; worker_confirmed_at: string | null } | null;
 };
 
@@ -19,12 +22,16 @@ export function JobAgreement({ job, token, refresh }: { job: AgreementJob; token
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
   const appointment = job.appointment;
+  const proposal = job.own_proposal;
+  const survey = job.kind === 'renovation';
+  const canApply = !appointment && job.can_propose && (!proposal || proposal.status === 'pending');
   const canConfirm = appointment?.status === 'pending'
     && !(job.is_owner ? appointment.customer_confirmed_at : appointment.worker_confirmed_at);
 
   async function act(path: string, message: string, fields?: Record<string, string>) {
-    if (busy) return;
+    if (busy) return false;
     setError('');
     setNotice('');
     setBusy(true);
@@ -32,8 +39,10 @@ export function JobAgreement({ job, token, refresh }: { job: AgreementJob; token
       await api(path, { method: 'POST', token, body: fields });
       setNotice(message);
       refresh();
+      return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Chưa thực hiện được. Vui lòng thử lại.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -54,8 +63,21 @@ export function JobAgreement({ job, token, refresh }: { job: AgreementJob; token
       {!appointment && job.is_owner && ['awaiting_offer', 'awaiting_survey', 'survey_booked', 'quotes_received'].includes(job.status) &&
         <CustomerProposals job={job} token={token} busy={busy} choose={(proposal) =>
           act(`requests/${job.id}/proposals/${proposal}/select`, 'Đã chọn đề nghị.')} />}
-      {!appointment && job.can_propose && <WorkerProposal survey={job.kind === 'renovation'} busy={busy}
-        send={(fields) => act(`requests/${job.id}/proposals`, 'Đã gửi đề nghị cho khách.', fields)} />}
+      {!appointment && proposal && !formOpen && <View style={layout.card}>
+        <Text accessibilityRole="header" style={layout.heading}>Đăng ký của bạn</Text>
+        <Text style={layout.text}>{proposal.status === 'pending' ? 'Đã gửi đăng ký cho khách'
+          : proposal.status === 'selected' ? 'Khách đã chọn đề nghị' : 'Đề nghị đã được xử lý'}</Text>
+        {!!proposal.note && <Text style={layout.text}>{proposal.note}</Text>}
+      </View>}
+      {canApply && (formOpen
+        ? <WorkerProposal survey={survey} proposal={proposal} busy={busy} onCancel={() => { setError(''); setFormOpen(false); }}
+          send={async (fields) => {
+            if (await act(`requests/${job.id}/proposals`, proposal ? 'Đã cập nhật đăng ký.' : 'Đã gửi đăng ký cho khách.', fields)) {
+              setFormOpen(false);
+            }
+          }} />
+        : <Button label={proposal ? 'Cập nhật đăng ký' : survey ? 'Ứng tuyển khảo sát' : 'Ứng tuyển công việc'}
+          onPress={() => { setNotice(''); setFormOpen(true); }} />)}
       {!!error && <Notice error>{error}</Notice>}
       {!!notice && <Notice>{notice}</Notice>}
     </>
@@ -108,12 +130,15 @@ function CustomerProposals({ job, token, choose, busy }: {
   );
 }
 
-function WorkerProposal({ survey, busy, send }: {
-  survey: boolean; busy: boolean; send: (fields: Record<string, string>) => void;
+function WorkerProposal({ survey, proposal, busy, send, onCancel }: {
+  survey: boolean; proposal?: OwnProposal | null; busy: boolean;
+  send: (fields: Record<string, string>) => void; onCancel: () => void;
 }) {
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [price, setPrice] = useState('');
+  const usesSurveyFee = survey || (proposal?.survey_fee != null && proposal.estimated_price == null);
+  const [date, setDate] = useState(() => appointmentInput(proposal?.scheduled_at).date);
+  const [time, setTime] = useState(() => appointmentInput(proposal?.scheduled_at).time);
+  const [price, setPrice] = useState(String((usesSurveyFee ? proposal?.survey_fee : proposal?.estimated_price) ?? ''));
+  const [note, setNote] = useState(proposal?.note ?? '');
   const [error, setError] = useState('');
 
   function submit() {
@@ -128,20 +153,40 @@ function WorkerProposal({ survey, busy, send }: {
       setError('Nhập số tiền bằng chữ số. Nhập 0 nếu miễn phí.');
       return;
     }
+    if (!note.trim()) {
+      setError('Viết vài lời giới thiệu với khách trước khi gửi đăng ký.');
+      return;
+    }
     setError('');
-    send({ kind: survey ? 'survey' : 'repair', scheduled_at: scheduledAt, [survey ? 'survey_fee' : 'estimated_price']: price.trim() });
+    send({ kind: survey ? 'survey' : 'repair', scheduled_at: scheduledAt,
+      [usesSurveyFee ? 'survey_fee' : 'estimated_price']: price.trim(),
+      note: note.trim() });
   }
 
   return (
     <View style={layout.card}>
-      <Text accessibilityRole="header" style={layout.heading}>{survey ? 'Đề nghị khảo sát' : 'Đề nghị nhận việc'}</Text>
+      <Text accessibilityRole="header" style={layout.heading}>{survey ? 'Đăng ký khảo sát' : 'Đăng ký nhận việc'}</Text>
+      <Field label="Lời giới thiệu với khách" placeholder="Ví dụ: Tôi có kinh nghiệm xử lý rò rỉ nước và có thể đến vào chiều mai."
+        value={note} onChangeText={setNote} editable={!busy} multiline numberOfLines={4}
+        textAlignVertical="top" maxLength={3000} />
       <Field label="Ngày hẹn (YYYY-MM-DD)" value={date} onChangeText={setDate} editable={!busy} />
       <Field label="Giờ hẹn (HH:mm)" value={time} onChangeText={setTime} editable={!busy} />
-      <Field label={survey ? 'Phí khảo sát (đồng)' : 'Chi phí dự kiến (đồng)'} value={price} onChangeText={setPrice}
+      <Field label={usesSurveyFee ? 'Phí khảo sát (đồng)' : 'Chi phí dự kiến (đồng)'} value={price} onChangeText={setPrice}
         keyboardType="number-pad" editable={!busy} />
       {survey && <Text style={layout.text}>Bạn đồng ý khảo sát vào giờ đề nghị nếu khách chấp nhận.</Text>}
       {!!error && <Notice error>{error}</Notice>}
-      <Button label="Gửi đề nghị" onPress={submit} busy={busy} />
+      <Button label={proposal ? 'Lưu thay đổi' : 'Gửi đăng ký'} onPress={submit} busy={busy} />
+      <Button secondary label="Hủy" onPress={onCancel} disabled={busy} />
     </View>
   );
+}
+
+function appointmentInput(value?: string | null) {
+  if (!value) return { date: '', time: '' };
+  const instant = new Date(value.includes(' ') ? value.replace(' ', 'T') + 'Z' : value);
+  if (!Number.isFinite(instant.getTime())) return { date: '', time: '' };
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric',
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(instant);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
+  return { date: `${pick('year')}-${pick('month')}-${pick('day')}`, time: `${pick('hour')}:${pick('minute')}` };
 }

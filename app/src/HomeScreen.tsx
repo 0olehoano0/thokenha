@@ -1,33 +1,30 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ImageBackground, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, apiUrl, avatarSource, type News, type Session } from './api';
 import { serviceKinds, type ServiceKind } from './catalog';
 import { HomeMarketplace } from './HomeMarketplace';
+import { JobCategories } from './JobCards';
 import { JobListingScreen } from './JobListingScreen';
 import { MyJobsScreen } from './MyJobsScreen';
-import { Avatar, Brand, Button, colors, layout, Notice, Page } from './ui';
+import { Avatar, Brand, Button, colors, layout, Notice, Page, WorkerBadge } from './ui';
 import { WorkerProfile, type Worker } from './WorkersScreen';
+import { WelcomeHero } from './WelcomeHero';
 
-const banners = [
-  { title: 'Sửa chữa tại nhà', detail: 'Sửa điện, sửa nước và các sự cố trong nhà.', action: 'Đăng tin sửa chữa',
-    image: require('../assets/hero-repair.png') },
-  { title: 'Tìm thợ quanh bạn', detail: 'Xem chuyên môn và khu vực của thợ đã được duyệt.', action: 'Xem danh sách thợ',
-    image: require('../assets/hero-installation.png') },
-];
-
-export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
-  session: Session; openAccount: () => void; openRequest: (kind?: ServiceKind | 'unsure', fresh?: boolean) => void; openWorkers: () => void;
+export function HomeScreen({ session, canPost, welcomeImage, openAccount, openRequest, openWorkers, openJobs }: {
+  session: Session; canPost: boolean; welcomeImage?: string; openAccount: () => void;
+  openRequest: (kind?: ServiceKind | 'unsure', fresh?: boolean) => void; openWorkers: () => void;
+  openJobs: (kind?: ServiceKind) => void;
 }) {
   const [news, setNews] = useState<News[]>();
   const [article, setArticle] = useState<News & { body: string }>();
   const [worker, setWorker] = useState<Worker>();
   const [job, setJob] = useState<number>();
+  const [latestPage, setLatestPage] = useState(1);
   const [mine, setMine] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const canPost = session.user.active_role === 'customer';
-  const bannerWidth = Math.max(220, Math.min(396, useWindowDimensions().width - 76));
+  const approved = session.user.worker_status === 'approved';
 
   useEffect(() => {
     let current = true;
@@ -51,7 +48,7 @@ export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
     }
   }
 
-  if (worker) {
+  if (canPost && worker) {
     return <WorkerProfile worker={worker} token={session.token} backLabel="Về trang chủ" onBack={() => setWorker(undefined)} />;
   }
   if (job !== undefined) {
@@ -65,8 +62,7 @@ export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
 
   if (article) {
     return (
-      <Page>
-        <Button secondary label="Về trang chủ" onPress={() => setArticle(undefined)} />
+      <Page onBack={() => setArticle(undefined)}>
         <View style={layout.card}>
           <Text accessibilityRole="header" style={layout.title}>{article.title}</Text>
           <Text selectable style={layout.text}>{article.body}</Text>
@@ -83,42 +79,17 @@ export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
           <Avatar name={session.user.name} source={avatarSource(session.user, session.token)} small />
         </Pressable>
       </View>
-      <View style={layout.compact}>
+      <View style={styles.greeting}>
         <Text style={layout.text}>Xin chào, {session.user.name}</Text>
-        <Text accessibilityRole="header" style={layout.title}>Bạn cần thợ làm gì?</Text>
+        {approved && <WorkerBadge />}
       </View>
+      <WelcomeHero image={welcomeImage} title={canPost ? 'Bạn cần thợ làm gì?' : 'Nhận việc quanh bạn'}
+        action={canPost ? { label: 'Đăng tin tìm thợ', onPress: () => openRequest() }
+          : { label: 'Tìm việc', onPress: () => openJobs() }} />
       <View style={styles.actions}>
-        {canPost && <Pressable accessibilityRole="button" accessibilityLabel="Đăng tin tìm thợ" onPress={() => openRequest()}
-          style={styles.primaryAction}>
-          <Text style={styles.primaryTitle}>Đăng tin tìm thợ</Text>
-          <Text style={styles.primarySub}>Mô tả việc cần sửa</Text>
-        </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Tìm thợ" onPress={openWorkers} style={styles.browseAction}>
-          <Text style={styles.actionTitle}>Tìm thợ</Text>
-          <Text style={layout.text}>Xem thợ theo khu vực</Text>
-        </Pressable>
+        {canPost && <HomeShortcut label="Tìm thợ theo khu vực" onPress={openWorkers} />}
+        <HomeShortcut label={canPost ? 'Tin của tôi' : 'Việc của tôi'} onPress={() => setMine(true)} />
       </View>
-      <Pressable accessibilityRole="button" onPress={() => setMine(true)}>
-        <Text style={layout.link}>{canPost ? 'Tin của tôi' : 'Việc của tôi'}</Text>
-      </Pressable>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} snapToInterval={bannerWidth + 12}
-        decelerationRate="fast" contentContainerStyle={styles.banners}>
-        {banners.map((banner, index) => (
-          <Pressable key={banner.title} accessibilityRole="button"
-            accessibilityLabel={`${banner.title}, ${index === 0 && !canPost ? 'Tìm thợ' : banner.action}`}
-            onPress={() => index === 0 && canPost ? openRequest('repair') : openWorkers()}>
-            <ImageBackground source={banner.image} resizeMode="cover" style={[styles.banner, { width: bannerWidth }]}>
-              <View style={styles.bannerShade}>
-                <View style={styles.bannerText}>
-                  <Text style={styles.bannerTitle}>{banner.title}</Text>
-                  <Text style={styles.bannerDetail}>{banner.detail}</Text>
-                  <Text style={styles.bannerAction}>{index === 0 && !canPost ? 'Tìm thợ' : banner.action} →</Text>
-                </View>
-              </View>
-            </ImageBackground>
-          </Pressable>
-        ))}
-      </ScrollView>
       {canPost && <View style={layout.compact}>
         <Text accessibilityRole="header" style={layout.heading}>Dịch vụ</Text>
         <View style={styles.services}>
@@ -132,7 +103,12 @@ export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
           <Text style={layout.link}>Chưa biết cần thợ gì?</Text>
         </Pressable>
       </View>}
-      <HomeMarketplace token={session.token} openWorkers={openWorkers} selectWorker={setWorker} selectJob={setJob} />
+      {!canPost && <View style={layout.compact}>
+        <Text accessibilityRole="header" style={layout.heading}>Danh mục tin đăng</Text>
+        <JobCategories onSelect={openJobs} />
+      </View>}
+      <HomeMarketplace key={canPost ? 'customer' : 'worker'} token={session.token} isWorker={!canPost}
+        page={latestPage} onPage={setLatestPage} openWorkers={openWorkers} selectWorker={setWorker} selectJob={setJob} />
       <View style={styles.newsList}>
         <Text accessibilityRole="header" style={layout.heading}>Tin tức</Text>
         {error ? <Notice error>{error}</Notice> : null}
@@ -156,6 +132,16 @@ export function HomeScreen({ session, openAccount, openRequest, openWorkers }: {
   );
 }
 
+function HomeShortcut({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+      style={({ pressed }) => [styles.shortcut, pressed && styles.shortcutPressed]}>
+      <Text style={styles.shortcutLabel}>{label}</Text>
+      <Text accessible={false} style={styles.shortcutArrow}>›</Text>
+    </Pressable>
+  );
+}
+
 function NewsThumbnail({ post }: { post: News }) {
   const [failed, setFailed] = useState<string>();
   const path = `/posts/${encodeURIComponent(post.slug)}?thumbnail=1&`;
@@ -171,19 +157,13 @@ function NewsThumbnail({ post }: { post: News }) {
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  greeting: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   actions: { flexDirection: 'row', gap: 10 },
-  primaryAction: { flex: 1, backgroundColor: colors.green, borderRadius: 17, padding: 14, gap: 3, justifyContent: 'center' },
-  browseAction: { flex: 1, backgroundColor: colors.mint, borderRadius: 17, padding: 14, gap: 3, justifyContent: 'center' },
-  primaryTitle: { color: colors.white, fontSize: 16, fontWeight: '800' },
-  primarySub: { color: '#E8F5ED', fontSize: 14, lineHeight: 20 },
-  actionTitle: { color: colors.deep, fontSize: 16, fontWeight: '800' },
-  banners: { gap: 12 },
-  banner: { borderRadius: 20, overflow: 'hidden', backgroundColor: colors.deep, minHeight: 174 },
-  bannerShade: { flex: 1, padding: 16, justifyContent: 'center', backgroundColor: 'rgba(7, 36, 27, 0.47)' },
-  bannerText: { width: '68%', gap: 6 },
-  bannerTitle: { color: colors.white, fontWeight: '800', fontSize: 22, lineHeight: 27 },
-  bannerDetail: { color: colors.white, fontSize: 14, lineHeight: 20 },
-  bannerAction: { color: '#D9FFD9', fontSize: 14, fontWeight: '800', paddingTop: 4 },
+  shortcut: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6,
+    minHeight: 54, backgroundColor: colors.white, borderRadius: 15, borderColor: colors.border, borderWidth: 1, padding: 12 },
+  shortcutPressed: { backgroundColor: colors.mint },
+  shortcutLabel: { flexShrink: 1, color: colors.deep, fontSize: 14, fontWeight: '700' },
+  shortcutArrow: { color: colors.green, fontSize: 21 },
   services: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   service: { backgroundColor: colors.white, borderColor: colors.border, borderWidth: 1, borderRadius: 12,
     flexGrow: 1, minHeight: 46, paddingVertical: 10, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },

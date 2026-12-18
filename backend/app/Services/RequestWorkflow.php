@@ -24,7 +24,7 @@ class RequestWorkflow
         return DB::transaction(function () use ($actor, $id, $data) {
             $job = $this->access->job($id, lock: true);
             $this->expiry->assertInWindow($job);
-            abort_unless($this->access->visibleJobs($actor, 'available')->where('id', $id)->exists(), 403);
+            abort_unless($this->access->canApply($actor, $job), 403);
             $kind = $data['kind'];
             $renovation = $job->kind === 'renovation';
             abort_unless($renovation === ($kind !== 'repair'), 422, 'Loại đề nghị không phù hợp.');
@@ -86,7 +86,7 @@ class RequestWorkflow
             }
             abort_unless($proposal->status === 'pending' && in_array($job->status, RequestAccess::OPEN, true), 409);
             abort_if($job->active_appointment_id, 409, 'Yêu cầu đã có một lịch đang hiệu lực.');
-            abort_unless($this->access->workerPool($job->area_id, $job->category_id)->where('users.id', $proposal->worker_id)->exists(), 409, 'Thợ hiện không nhận việc.');
+            abort_unless($this->access->workerCanAccept($proposal->worker_id), 409, 'Thợ hiện không nhận việc.');
 
             $changes = [];
             if ($proposal->kind === 'quote') {

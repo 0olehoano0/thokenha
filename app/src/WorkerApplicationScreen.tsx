@@ -57,13 +57,16 @@ function discardPreview(uri: string) {
 export function WorkerApplicationScreen({ session, onBack, onSave, onFailure }: ScreenProps) {
   const [profile, setProfile] = useState<Profile | null>();
   const [loadError, setLoadError] = useState('');
-  const [actionError, setActionError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     let active = true;
-    api<Profile>('me/worker-profile', { token: session.token }).then((data) => {
+    api<Profile>('me/worker-profile', { token: session.token }).then(async (data) => {
+      if (!active) return;
+      if (data.status === 'approved') {
+        const user = await api<Account>('me', { token: session.token });
+        if (active) onSave(user);
+      }
       if (active) setProfile(data);
     }).catch((error: unknown) => {
       if (!active) return;
@@ -74,7 +77,7 @@ export function WorkerApplicationScreen({ session, onBack, onSave, onFailure }: 
       }
     });
     return () => { active = false; };
-  }, [session.token, attempt, onFailure]);
+  }, [session.token, attempt, onFailure, onSave]);
 
   function reload() {
     setLoadError('');
@@ -82,21 +85,8 @@ export function WorkerApplicationScreen({ session, onBack, onSave, onFailure }: 
     setAttempt((value) => value + 1);
   }
 
-  async function switchRole() {
-    setSwitching(true);
-    setActionError('');
-    try {
-      onSave(await api<Account>('me', { method: 'PATCH', token: session.token, body: { active_role: 'worker' } }));
-      onBack();
-    } catch (error) {
-      setActionError(onFailure(error));
-    } finally {
-      setSwitching(false);
-    }
-  }
-
   return (
-    <Page>
+    <Page onBack={onBack} backLabel="Về tài khoản">
       <Text accessibilityRole="header" style={layout.title}>Đăng ký làm thợ</Text>
       {loadError ? <View style={layout.card}>
         <Notice error>{loadError}</Notice>
@@ -106,16 +96,13 @@ export function WorkerApplicationScreen({ session, onBack, onSave, onFailure }: 
           <Notice>{profile.status === 'pending'
             ? 'Hồ sơ đã gửi và đang chờ quản trị viên duyệt.'
             : 'Hồ sơ của bạn đã được duyệt.'}</Notice>
-          {actionError ? <Notice error>{actionError}</Notice> : null}
-          {profile.status === 'pending' ? <Button secondary label="Tải lại trạng thái" onPress={reload} />
-            : <Button label="Chuyển sang vai trò thợ" busy={switching} onPress={switchRole} />}
+          {profile.status === 'pending' && <Button secondary label="Tải lại trạng thái" onPress={reload} />}
         </View> : <WorkerApplicationForm session={session} profile={profile} onFailure={onFailure}
           onSubmitted={(data) => {
             setProfile(data);
-            onSave({ ...session.user, phone: data.phone });
+            onSave({ ...session.user, phone: data.phone, worker_status: data.status });
           }}
           onConflict={reload} />}
-      <Button secondary label="Về tài khoản" disabled={switching} onPress={onBack} />
     </Page>
   );
 }

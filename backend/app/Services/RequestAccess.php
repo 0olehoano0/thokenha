@@ -32,6 +32,40 @@ class RequestAccess
             ->whereExists(fn (Builder $q) => $q->from('worker_categories')->whereColumn('worker_id', 'worker_profiles.user_id')->where('category_id', $category));
     }
 
+    public function openListings(): Builder
+    {
+        return DB::table('service_requests')
+            ->join('areas', 'areas.id', '=', 'service_requests.area_id')
+            ->join('categories', 'categories.id', '=', 'service_requests.category_id')
+            ->join('users', 'users.id', '=', 'service_requests.customer_id')
+            ->where('service_requests.moderation_status', 'approved')
+            ->whereIn('service_requests.status', self::OPEN)
+            ->where('service_requests.created_at', '>', $this->expiry->since())
+            ->whereNull('service_requests.deleted_at')
+            ->whereNull('service_requests.worker_id')
+            ->whereNull('users.deleted_at')
+            ->whereNull('users.suspended_at')
+            ->whereNotNull('users.email_verified_at')
+            ->where('areas.active', true)
+            ->where('categories.active', true);
+    }
+
+    public function canApply(User $user, object $job): bool
+    {
+        if ($user->active_role !== 'worker') {
+            return $this->visibleJobs($user, 'available')->where('id', $job->id)->exists();
+        }
+
+        return $job->customer_id !== $user->id
+            && $this->openListings()->where('service_requests.id', $job->id)->exists()
+            && $this->workerCanAccept($user->id);
+    }
+
+    public function workerCanAccept(int $worker): bool
+    {
+        return $this->eligibleWorkers()->where('users.id', $worker)->exists();
+    }
+
     public function visibleJobs(User $user, string $scope): Builder
     {
         $query = DB::table('service_requests')->whereNull('deleted_at');
@@ -42,6 +76,9 @@ class RequestAccess
         }
 
         $query->where('moderation_status', 'approved');
+        if ($scope === 'worker_completed') {
+            return $query->where('worker_id', $user->id)->where('status', 'completed');
+        }
         if ($scope === 'available') {
             return $query->where('customer_id', '!=', $user->id)->whereIn('status', self::OPEN)
                 ->where('service_requests.created_at', '>', $this->expiry->since())
@@ -60,7 +97,7 @@ class RequestAccess
     {
         return $this->ownerOrAdmin($user, $job) || ($job->moderation_status === 'approved' && (
             $this->engaged($user->id, $job, currentRound: true)
-            || $this->visibleJobs($user, 'available')->where('id', $job->id)->exists()
+            || $this->canApply($user, $job)
         ));
     }
 

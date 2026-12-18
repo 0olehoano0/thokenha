@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, ApiError, avatarPayload, avatarSource, type Account, type Session } from './api';
-import { Avatar, AvatarPicker, Button, Field, layout, Notice, Page } from './ui';
+import { JobListingScreen } from './JobListingScreen';
+import { MyJobsScreen } from './MyJobsScreen';
+import { Avatar, AvatarPicker, Button, Field, layout, Notice, Page, WorkerBadge } from './ui';
 import { WorkerApplicationScreen } from './WorkerApplicationScreen';
 
-export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
+export function ProfileScreen({ session, onSave, onLogout, onFailure, onHome }: {
   session: Session; onSave: (user: Account) => void; onLogout: () => Promise<void>;
-  onFailure: (error: unknown) => string;
+  onFailure: (error: unknown) => string; onHome: () => void;
 }) {
   const { user, token } = session;
   const [editing, setEditing] = useState(false);
   const [workerApplication, setWorkerApplication] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [historyJob, setHistoryJob] = useState<number>();
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone ?? '');
   const [avatar, setAvatar] = useState<string>();
@@ -19,6 +23,7 @@ export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const source = avatarSource(user, token);
+  const approved = user.worker_status === 'approved';
 
   function edit() {
     setName(user.name);
@@ -27,6 +32,11 @@ export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
     setError('');
     setMessage('');
     setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setError('');
   }
 
   async function save() {
@@ -69,12 +79,13 @@ export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
     }
   }
 
-  async function switchToCustomer() {
+  async function switchRole() {
     setError('');
     setMessage('');
     setBusy('role');
     try {
-      onSave(await api<Account>('me', { method: 'PATCH', token, body: { active_role: 'customer' } }));
+      const role = user.active_role === 'worker' ? 'customer' : 'worker';
+      onSave(await api<Account>('me', { method: 'PATCH', token, body: { active_role: role } }));
     } catch (failure) {
       setError(onFailure(failure));
     } finally {
@@ -82,13 +93,21 @@ export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
     }
   }
 
-  if (workerApplication) return <WorkerApplicationScreen session={session} onSave={onSave}
+  if (history && approved) {
+    return historyJob === undefined
+      ? <MyJobsScreen token={token} isWorker completed onBack={() => setHistory(false)} onSelect={setHistoryJob} />
+      : <JobListingScreen id={historyJob} token={token} backLabel="Về lịch sử hoàn thành việc"
+        onBack={() => setHistoryJob(undefined)} />;
+  }
+  if (workerApplication && !approved) return <WorkerApplicationScreen session={session} onSave={onSave}
     onBack={() => setWorkerApplication(false)} onFailure={onFailure} />;
 
   return (
-    <Page>
-      <Text accessibilityRole="header" style={layout.title}>{editing ? 'Chỉnh sửa thông tin' : 'Tài khoản'}</Text>
+    <Page onBack={editing ? cancelEdit : onHome} backLabel={editing ? 'Về tài khoản' : undefined}
+      backDisabled={!!busy || choosing}>
+      <Text accessibilityRole="header" style={layout.title}>{editing ? 'Chỉnh sửa thông tin' : approved ? 'Tài khoản thợ' : 'Tài khoản'}</Text>
       <View style={layout.card}>
+        {approved && <WorkerBadge />}
         {editing ? <>
           <AvatarPicker name={name} source={source} value={avatar} onChange={setAvatar}
             onBusyChange={setChoosing} disabled={!!busy} />
@@ -108,16 +127,17 @@ export function ProfileScreen({ session, onSave, onLogout, onFailure }: {
         {message ? <Notice>{message}</Notice> : null}
         {editing ? <>
           <Button label="Lưu thay đổi" busy={busy === 'save'} disabled={choosing} onPress={save} />
-          <Button secondary label="Hủy" disabled={!!busy || choosing} onPress={() => { setEditing(false); setError(''); }} />
+          <Button secondary label="Hủy" disabled={!!busy || choosing} onPress={cancelEdit} />
         </> : <>
           <Button label="Chỉnh sửa thông tin" disabled={!!busy} onPress={edit} />
-          {user.active_role === 'customer' ? <Button secondary label="Đăng ký làm thợ" disabled={!!busy}
-            onPress={() => setWorkerApplication(true)} />
-            : <Button secondary label="Chuyển sang vai trò khách" busy={busy === 'role'} disabled={!!busy}
-              onPress={switchToCustomer} />}
+          {approved ? <Button secondary label={user.active_role === 'worker' ? 'Chuyển sang vai trò khách' : 'Chuyển sang vai trò thợ'}
+            busy={busy === 'role'} disabled={!!busy} onPress={switchRole} />
+            : <Button secondary label={user.worker_status ? 'Hồ sơ đăng ký làm thợ' : 'Đăng ký làm thợ'}
+              disabled={!!busy} onPress={() => setWorkerApplication(true)} />}
           <Button secondary label="Đăng xuất" busy={busy === 'logout'} disabled={!!busy} onPress={logout} />
         </>}
       </View>
+      {approved && <Button secondary label="Lịch sử hoàn thành việc" disabled={!!busy || choosing} onPress={() => setHistory(true)} />}
     </Page>
   );
 }

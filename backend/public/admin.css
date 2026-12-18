@@ -125,6 +125,8 @@ a.button { display: inline-block; text-decoration: none; }
 }
 .editor { display: grid; gap: .9rem; max-width: 44rem; padding: 1.2rem; }
 .editor-wide { max-width: 55rem; }
+.welcome-image-current { margin-bottom: 1rem; }
+.welcome-image-preview { display: block; width: 100%; max-width: 40rem; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .75rem; }
 .editor textarea { resize: vertical; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .field-note { color: var(--muted); font-size: .82rem; margin-top: -.35rem; }

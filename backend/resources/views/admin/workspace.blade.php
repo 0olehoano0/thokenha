@@ -13,6 +13,7 @@
             <a href="{{ route('admin.users.index') }}" @if(request()->routeIs('admin.users.*')) aria-current="page" @endif>Tài khoản</a>
             <a href="{{ route('admin.workers.index') }}" @if(request()->routeIs('admin.workers.*')) aria-current="page" @endif>Hồ sơ thợ</a>
             <a href="{{ route('admin.news.index') }}" @if(request()->routeIs('admin.news.*')) aria-current="page" @endif>Tin tức</a>
+            <a href="{{ route('admin.welcome-image.edit') }}" @if(request()->routeIs('admin.welcome-image.*')) aria-current="page" @endif>Ảnh bìa app</a>
         </nav>
         <div class="account">
             <span>{{ auth()->user()->name }}</span>

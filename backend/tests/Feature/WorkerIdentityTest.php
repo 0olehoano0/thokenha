@@ -72,10 +72,12 @@ class WorkerIdentityTest extends TestCase
         $this->patchJson('/api/v1/admin/worker-profiles/'.$customer->id.'/review', ['status' => 'approved'])->assertOk();
         $this->getJson('/api/v1/workers/'.$customer->id)->assertOk()->assertJsonMissingPath('current_address')
             ->assertJsonMissingPath('has_id_card_back')->assertJsonPath('address', '***')->assertJsonPath('phone', '***');
+        $this->assertDatabaseHas('users', ['id' => $customer->id, 'active_role' => 'worker']);
         $this->app['auth']->forgetGuards();
-        Sanctum::actingAs($customer);
-        $this->patchJson('/api/v1/me', ['active_role' => 'worker'])->assertOk()->assertJsonPath('active_role', 'worker');
+        Sanctum::actingAs($customer->refresh());
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('active_role', 'worker')->assertJsonPath('worker_status', 'approved');
         $this->patchJson('/api/v1/me', ['active_role' => 'customer'])->assertOk()->assertJsonPath('active_role', 'customer');
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('worker_status', 'approved');
     }
 
     public function test_worker_can_register_with_encrypted_identity_details_visible_only_to_the_right_accounts(): void

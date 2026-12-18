@@ -49,6 +49,7 @@ class UserAvatars
 
         return [
             ...$user->toArray(),
+            'worker_status' => DB::table('worker_profiles')->where('user_id', $user->id)->value('status'),
             'avatar_url' => $version ? route('account.avatar', ['v' => $version], absolute: false) : null,
         ];
     }

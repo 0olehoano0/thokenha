@@ -6,6 +6,7 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\RequestController;
 use App\Http\Controllers\RequestInteractionController;
+use App\Http\Controllers\WelcomeImageController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +16,7 @@ foreach (['job', 'proposal', 'appointment', 'photo', 'worker', 'change', 'ticket
 
 Route::prefix('v1')->middleware('throttle:api')->group(function () {
     Route::get('catalog', [CatalogController::class, 'index']);
+    Route::get('app/welcome-image', [WelcomeImageController::class, 'show'])->name('app.welcome-image');
     Route::get('posts', [PostController::class, 'published']);
     Route::get('posts/{slug}', [PostController::class, 'read'])->name('posts.read');
 

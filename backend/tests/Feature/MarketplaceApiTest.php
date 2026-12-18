@@ -228,6 +228,17 @@ class MarketplaceApiTest extends TestCase
         $this->api('GET', "workers/$worker/reviews", token: $viewer)->assertOk()
             ->assertJsonPath('data.0.rating', 5)->assertJsonPath('data.0.comment', 'Đến đúng hẹn.')
             ->assertJsonMissingPath('data.0.customer_id');
+
+        DB::table('service_requests')->insert(array_fill(0, 15, $job + ['created_at' => now()->subDays(2)]));
+        $workerAsCustomer = $workers[1]->createToken('customer-view')->plainTextToken;
+        $this->api('GET', 'requests?scope=latest&matching=1', token: $workerAsCustomer)
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->api('GET', 'requests?scope=latest&page=1', token: $workerAsCustomer)->assertOk()
+            ->assertJsonCount(15, 'data')->assertJsonPath('total', 17)->assertJsonPath('last_page', 2)
+            ->assertJsonPath('data.0.id', $latest)->assertJsonPath('data.0.area', 'Khu vực thử')
+            ->assertJsonStructure(['data' => [['created_at']]])->assertJsonMissingPath('data.0.address');
+        $this->api('GET', 'requests?scope=latest&page=2', token: $workerAsCustomer)->assertOk()
+            ->assertJsonPath('current_page', 2)->assertJsonCount(2, 'data');
     }
 
     public function test_repair_reserves_one_appointment_and_protects_address_photos_and_threads(): void
@@ -259,13 +270,47 @@ class MarketplaceApiTest extends TestCase
         $this->api('GET', 'requests?scope=available', token: $worker)->assertJsonCount(0, 'data');
         $this->api('PATCH', "admin/requests/$id/approve", token: $admin)->assertOk();
         $this->api('GET', 'requests?scope=available', token: $worker)->assertJsonPath('data.0.id', $id);
+        $this->api('GET', 'requests?scope=available&kind=repair', token: $worker)->assertOk()
+            ->assertJsonPath('data.0.id', $id)->assertJsonStructure(['data' => [['area', 'category']]])
+            ->assertJsonMissingPath('data.0.contact_phone');
+        $this->api('GET', 'requests?scope=available&kind=renovation', token: $worker)->assertJsonCount(0, 'data');
+        $this->api('GET', 'requests?scope=available&kind=repair', token: $outsider)->assertJsonCount(0, 'data');
+        $this->api('GET', 'requests?scope=latest&matching=1', token: $worker)->assertJsonPath('data.0.id', $id);
+        $this->api('GET', 'requests?scope=latest&matching=1', token: $outsider)->assertJsonCount(0, 'data');
+        $otherArea = DB::table('areas')->insertGetId(['name' => 'Khu vực khác', 'slug' => 'khu-vuc-khac']);
+        $otherCategory = DB::table('categories')->insertGetId([
+            'name' => 'Lắp đặt', 'slug' => 'lap-dat', 'kind' => 'installation',
+        ]);
+        DB::table('worker_areas')->where('worker_id', $workerUser->id)->update(['area_id' => $otherArea]);
+        DB::table('worker_categories')->where('worker_id', $workerUser->id)->update(['category_id' => $otherCategory]);
+        $this->api('GET', 'requests?scope=available', token: $worker)->assertJsonCount(0, 'data');
+        $this->api('GET', 'requests?scope=latest&page=1&kind=repair', token: $worker)->assertJsonPath('data.0.id', $id);
+        $this->api('GET', 'requests?scope=latest&page=1&kind=installation', token: $worker)->assertJsonCount(0, 'data');
         $this->api('GET', "requests/$id", token: $worker)->assertOk()->assertJsonPath('address', '***')->assertJsonPath('contact_phone', '***');
         $this->app['auth']->forgetGuards();
         $this->get($photo, ['Authorization' => 'Bearer '.$worker, 'Accept' => 'application/json'])->assertOk();
-        $this->api('PATCH', 'me', ['active_role' => 'worker'], $worker)->assertJsonPath('active_role', 'worker');
+        $photoEndpoint = "requests/$id/photos/".$request['photos'][0]['id'].'?format=inline';
+        $inline = $this->api('GET', $photoEndpoint, token: $worker)->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('mime', 'image/jpeg');
+        $bytes = base64_decode($inline->json('content'), true);
+        $this->assertStringStartsWith("\xff\xd8", $bytes);
+        $this->api('GET', $photoEndpoint, token: $outsider)->assertForbidden();
+        $this->api('GET', "requests/$id?view=listing", token: $worker)->assertOk()
+            ->assertJsonPath('can_propose', true)->assertJsonPath('description', 'Nước vẫn chảy dưới bồn')
+            ->assertJsonCount(1, 'photos')->assertJsonPath('address', '***');
+        $this->api('GET', "requests/$id?view=listing", token: $customer)->assertOk()
+            ->assertJsonPath('is_owner', true)->assertJsonPath('can_propose', false);
 
-        $offer = ['kind' => 'repair', 'scheduled_at' => now()->addDay()->toIso8601String(), 'estimated_price' => 120000];
+        $offer = ['kind' => 'repair', 'scheduled_at' => now()->addDay()->toIso8601String(), 'estimated_price' => 120000,
+            'note' => 'Tôi có kinh nghiệm sửa rò rỉ dưới bồn.'];
+        $this->api('POST', "requests/$id/proposals", $offer, $outsider)->assertForbidden();
+        $this->api('PATCH', 'me/worker-profile/availability', ['available' => false], $worker)->assertOk();
+        $this->api('POST', "requests/$id/proposals", $offer, $worker)->assertForbidden();
+        $this->api('PATCH', 'me/worker-profile/availability', ['available' => true], $worker)->assertOk();
         $first = $this->api('POST', "requests/$id/proposals", $offer, $worker)->assertOk()->json('id');
+        $this->api('GET', "requests/$id?view=listing", token: $worker)->assertJsonPath('own_proposal.note', $offer['note']);
+        $this->api('GET', "requests/$id/proposals", token: $customer)->assertJsonPath('data.0.note', $offer['note']);
+        $this->api('GET', "requests/$id?view=listing", token: $other)->assertJsonPath('own_proposal', null);
         unset($offer['estimated_price']);
         $second = $this->api('POST', "requests/$id/proposals", $offer + ['survey_fee' => 25000], $other)->assertOk()->json('id');
         $this->api('POST', "requests/$id/threads/{$workerUser->id}/messages", ['body' => 'Chiều có thể đến không?'], $customer)->assertCreated();
@@ -290,7 +335,12 @@ class MarketplaceApiTest extends TestCase
         $this->api('POST', "requests/$id/finish", token: $worker)->assertConflict();
         $this->api('PATCH', "requests/$id/cost-changes/$cost", ['status' => 'approved'], $customer)->assertOk();
         $this->api('POST', "requests/$id/finish", token: $worker)->assertJsonPath('status', 'awaiting_customer');
+        $this->api('GET', 'requests?scope=worker_completed', token: $worker)->assertJsonCount(0, 'data');
         $this->api('POST', "requests/$id/complete", token: $customer)->assertJsonPath('status', 'completed');
+        $this->api('GET', 'requests?scope=worker_completed', token: $worker)->assertOk()
+            ->assertJsonPath('data.0.id', $id)->assertJsonStructure(['data' => [['completed_at']]])
+            ->assertJsonMissingPath('data.0.contact_phone');
+        $this->api('GET', 'requests?scope=worker_completed', token: $other)->assertJsonCount(0, 'data');
         $this->api('GET', "requests/$id", token: $worker)->assertJsonPath('address', '***')->assertJsonPath('contact_phone', '***');
         $this->api('PUT', "requests/$id/review", ['rating' => 5], $customer)->assertJsonPath('customer_id', $customerUser->id);
         $this->api('GET', "workers/{$workerUser->id}/reviews", token: $customer)->assertJsonPath('data.0.rating', 5);

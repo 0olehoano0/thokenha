@@ -21,7 +21,7 @@ function Availability({ available }: { available: boolean }) {
   return <Text style={[styles.status, available && styles.available]}>{available ? 'Đang nhận việc' : 'Tạm ngừng nhận việc'}</Text>;
 }
 
-export function WorkersScreen({ token }: { token: string }) {
+export function WorkersScreen({ token, onBack }: { token: string; onBack: () => void }) {
   const [province, setProvince] = useState('');
   const [area, setArea] = useState('');
   const [category, setCategory] = useState('');
@@ -56,7 +56,7 @@ export function WorkersScreen({ token }: { token: string }) {
   if (selected) return <WorkerProfile token={token} worker={selected} onBack={() => setSelected(undefined)} />;
 
   return (
-    <Page>
+    <Page onBack={onBack}>
       <View style={layout.compact}>
         <Text accessibilityRole="header" style={layout.title}>Tìm thợ gần nhà</Text>
         <Text style={layout.text}>Lọc theo khu vực và công việc bạn cần làm.</Text>
@@ -122,8 +122,7 @@ export function WorkerProfile({ worker, token, onBack, backLabel = 'Về danh s�
   }, [token, worker.user_id, retry]);
 
   return (
-    <Page>
-      <Button secondary label={backLabel} onPress={onBack} />
+    <Page onBack={onBack} backLabel={backLabel}>
       {!detail && !error && <ActivityIndicator color={colors.green} />}
       {!!error && <>
         <Notice error>{error}</Notice>

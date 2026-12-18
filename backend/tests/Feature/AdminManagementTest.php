@@ -89,4 +89,33 @@ class AdminManagementTest extends TestCase
         $this->delete("/admin/news/$id", ['confirm' => '1'])->assertRedirect('/admin/news');
         $this->getJson('/api/v1/posts/huong-dan-sua-nha')->assertNotFound();
     }
+
+    public function test_only_admin_can_change_the_apps_public_welcome_image(): void
+    {
+        $settings = '/admin/welcome-image';
+        $public = '/api/v1/app/welcome-image';
+        $this->get($public)->assertNoContent();
+        $this->get($settings)->assertRedirect('/login');
+        $this->actingAs(User::factory()->create(), 'web')->put($settings)->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]), 'web');
+        $this->get($settings)->assertOk()->assertSee('Ứng dụng đang dùng ảnh mặc định.');
+        $this->put($settings, ['image' => UploadedFile::fake()->create('image.txt')])
+            ->assertSessionHasErrors('image');
+        $this->put($settings, ['image' => UploadedFile::fake()->image('banner.jpg', 1600, 900)])->assertRedirect($settings);
+        $this->get($settings)->assertOk()->assertSee('Khôi phục ảnh mặc định');
+
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $image = $this->get($public)->assertOk()->assertHeader('Content-Type', 'image/jpeg')->getContent();
+        $this->assertSame(1200, getimagesizefromstring($image)[0]);
+        $inline = $this->getJson($public.'?format=inline')->assertOk()->assertJsonPath('mime', 'image/jpeg')->json('content');
+        $this->assertSame($image, base64_decode($inline, true));
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]), 'web');
+        $this->put($settings, ['image' => UploadedFile::fake()->image('replacement.png', 640, 360)])->assertRedirect($settings);
+        $this->get($public)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->delete($settings)->assertRedirect($settings);
+        $this->get($public)->assertNoContent();
+    }
 }

@@ -7,6 +7,7 @@ use App\Http\Controllers\AdminSessionController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AdminWorkerController;
 use App\Http\Controllers\RequestController;
+use App\Http\Controllers\WelcomeImageController;
 use App\Http\Controllers\WorkerRegistrationController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +32,9 @@ Route::post('/dang-ky-tho/ho-so', [WorkerRegistrationController::class, 'apply']
 
 Route::prefix('admin')->name('admin.')->middleware(['auth:web', 'auth.session', 'active-account', 'can:admin'])->group(function () {
     Route::get('/', AdminDashboardController::class)->name('dashboard');
+    Route::get('welcome-image', [WelcomeImageController::class, 'edit'])->name('welcome-image.edit');
+    Route::put('welcome-image', [WelcomeImageController::class, 'update'])->name('welcome-image.update');
+    Route::delete('welcome-image', [WelcomeImageController::class, 'destroy'])->name('welcome-image.destroy');
     Route::patch('users/{user}/activate', [AdminUserController::class, 'activate'])->whereNumber('user')->name('users.activate');
     Route::patch('users/{user}/suspension', [AdminUserController::class, 'suspension'])->whereNumber('user')->name('users.suspension');
     Route::resource('users', AdminUserController::class);
